@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MNIST Digit Recognizer</title>
+  <style>
+    body {font-family: system-ui, sans-serif; background:#eef3f5; color:#183247; margin:0}
+    main {max-width:850px; margin:40px auto; padding:24px}
+    .panel {background:white; border-radius:16px; padding:24px; display:flex; gap:32px; flex-wrap:wrap}
+    canvas {background:#000; border-radius:8px; width:280px; height:280px; touch-action:none; cursor:crosshair}
+    button {border:0; border-radius:8px; background:#176b72; color:white; padding:10px 20px; margin-top:12px; cursor:pointer}
+    .results {flex:1; min-width:220px}
+    .digit {font-size:64px; font-weight:700; color:#176b72}
+    .row {display:grid; grid-template-columns:20px 1fr 55px; align-items:center; gap:8px; margin:5px 0}
+    .bar {height:10px; background:#dbe5e9; border-radius:6px; overflow:hidden}
+    .fill {height:100%; background:#21828a}
+  </style>
+</head>
+<body>
+<main>
+  <h1>MNIST Digit Recognizer</h1>
+  <p>Draw one digit from 0 to 9. The Keras network predicts it when you lift the pen.</p>
+  <section class="panel">
+    <div><canvas id="pad" width="280" height="280" aria-label="Digit drawing canvas"></canvas><br>
+      <button id="clear">Clear canvas</button></div>
+    <div class="results"><h2>Prediction</h2><div id="digit" class="digit">—</div>
+      <p id="status" aria-live="polite">Waiting for a drawing.</p><div id="bars"></div></div>
+  </section>
+</main>
+<script>
+const canvas = document.getElementById("pad"), ctx = canvas.getContext("2d");
+const digit = document.getElementById("digit"), status = document.getElementById("status");
+const bars = document.getElementById("bars");
+let drawing = false, requestId = 0;
+function clearPad() {
+  requestId++;
+  ctx.fillStyle = "black"; ctx.fillRect(0,0,280,280);
+  digit.textContent = "—"; status.textContent = "Waiting for a drawing."; bars.replaceChildren();
+}
+function point(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX-r.left)*280/r.width, (e.clientY-r.top)*280/r.height];
+}
+canvas.addEventListener("pointerdown", e => {
+  drawing = true; canvas.setPointerCapture(e.pointerId);
+  const [x,y] = point(e); ctx.strokeStyle = "white"; ctx.fillStyle = "white";
+  ctx.lineWidth = 18; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.arc(x,y,9,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x,y);
+});
+canvas.addEventListener("pointermove", e => {
+  if (!drawing) return;
+  const [x,y] = point(e); ctx.lineTo(x,y); ctx.stroke();
+});
+async function predict() {
+  const id = ++requestId; status.textContent = "Predicting…";
+  try {
+    const r = await fetch("/predict", {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({image:canvas.toDataURL("image/png")})});
+    const result = await r.json();
+    if (id !== requestId) return;
+    if (!r.ok) throw new Error(result.detail || "Prediction failed.");
+    digit.textContent = result.digit;
+    status.textContent = "Model time " + result.latency_ms + " ms";
+    bars.replaceChildren();
+    result.probabilities.forEach((p,i) => {
+      const row = document.createElement("div"); row.className = "row";
+      const label = document.createElement("span"); label.textContent = i;
+      const bar = document.createElement("div"); bar.className = "bar";
+      const fill = document.createElement("div"); fill.className = "fill"; fill.style.width = (100*p)+"%";
+      const percent = document.createElement("span"); percent.textContent = (100*p).toFixed(1)+"%";
+      bar.append(fill); row.append(label,bar,percent); bars.append(row);
+    });
+  } catch (e) { if (id === requestId) status.textContent = e.message; }
+}
+canvas.addEventListener("pointerup", () => { if (drawing) { drawing=false; predict(); } });
+canvas.addEventListener("pointercancel", () => { drawing=false; });
+document.getElementById("clear").addEventListener("click", clearPad);
+clearPad();
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+*.keras binary
+*.png binary
+*.ipynb text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
